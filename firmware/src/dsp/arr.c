@@ -37,7 +37,7 @@ volatile uint32_t arr_pre;
 
 /* ------------------------------------------------------------ commands --- */
 enum { C_PLAY, C_TEMPO, C_CHORD, C_SECTION, C_MUTE, C_MOUT, C_CLOCK, C_MODE, C_TRANSPOSE, C_LIVE,
-       C_REC, C_NOTE, C_QUANT, C_ERASE, C_CLICK, C_COUNT };
+       C_REC, C_NOTE, C_QUANT, C_ERASE, C_CLICK, C_COUNT, C_LIVEOUT };
 #define QN 64u
 static uint32_t q[QN], qb[QN];
 static volatile uint32_t q_w, q_r;
@@ -137,6 +137,11 @@ void arr_key(int note, int on, int vel)
 {
     post(C_NOTE, (uint32_t)(note & 0x7F) | (uint32_t)(on ? vel & 0x7F : 0) << 8, 0);
 }
+void arr_live_out(uint32_t st, uint32_t d1, uint32_t d2)
+{
+    post(C_LIVEOUT, (st & 0xF0u) | (d1 & 0x7Fu) << 8 | (d2 & 0x7Fu) << 16, 0);
+}
+void arr_live_end(void) { post(C_LIVEOUT, 0, 0); }
 void arr_click(int mode, int rec)
 {
     post(C_CLICK, (uint32_t)(mode >= ARR_CLICK_OFF && mode <= ARR_CLICK_ON ? mode : ARR_CLICK_OFF), rec != 0);
@@ -364,6 +369,80 @@ static void out_rt(uint32_t st)                    /* FA, FC, F8: never at the c
 {
     if (arr_midi_out_room() > out_owed)
         arr_midi_out(st, 0, 0);
+}
+
+/* ---- a player's own part (arr_live_out), on ARR_LIVE_CHAN */
+enum { LO_PROG, LO_VOL, LO_BEND, LO_MOD, LO_N };
+static uint32_t lo_note[4];                        /* its notes out: bit n */
+static uint16_t lo_want[LO_N], lo_sent[LO_N];      /* the latest asked for, as last sent; LO_NONE: none */
+#define LO_NONE 0xFFFFu
+static void lo_reset(void)
+{
+    for (int i = 0; i < 4; i++)
+        lo_note[i] = 0;
+    for (int i = 0; i < LO_N; i++)
+        lo_want[i] = LO_NONE;
+    lo_sent[LO_PROG] = lo_sent[LO_VOL] = LO_NONE;
+    lo_sent[LO_BEND] = 0x2000u;
+    lo_sent[LO_MOD] = 0;
+}
+static void lo_flush(void)                         /* what changed, as room allows (the rest in a later block) */
+{
+    static const uint8_t ST[LO_N] = {0xC0u, 0xB0u, 0xE0u, 0xB0u}, CC[LO_N] = {0, 7, 0, 1};
+    const uint32_t c = ARR_LIVE_CHAN;
+    for (int i = 0; i < LO_N; i++) {
+        uint32_t v = lo_want[i];
+        if (v == LO_NONE || v == lo_sent[i])
+            continue;
+        if (!mout || !out_room(1))
+            return;
+        if (i == LO_PROG)
+            arr_midi_out(ST[i] | c, v, 0);
+        else if (i == LO_BEND)
+            arr_midi_out(ST[i] | c, v & 0x7Fu, v >> 7);
+        else
+            arr_midi_out(ST[i] | c, CC[i], v);
+        lo_sent[i] = (uint16_t)v;
+        if (i <= LO_VOL)
+            out_sent[c][i] = 0xFF;                 /* (not the band's: its own sent again) */
+    }
+}
+static void lo_off(uint32_t n)
+{
+    if (lo_note[n >> 5] >> (n & 31u) & 1u) {
+        lo_note[n >> 5] &= ~(1u << (n & 31u));
+        arr_midi_out(0x80u | ARR_LIVE_CHAN, n, 0);
+        out_owed--;
+    }
+}
+static void live_event(uint32_t a)
+{
+    uint32_t st = a & 0xF0u, d1 = a >> 8 & 0x7Fu, d2 = a >> 16 & 0x7Fu;
+    if (st == 0x80u || (st == 0x90u && !d2))
+        lo_off(d1);
+    else if (st == 0x90u) {
+        lo_flush();                                /* its sound first */
+        lo_off(d1);                                /* (struck again) */
+        if (mout && out_room(1)) {
+            arr_midi_out(0x90u | ARR_LIVE_CHAN, d1, d2);
+            lo_note[d1 >> 5] |= 1u << (d1 & 31u);
+            out_owed++;
+        }
+    } else if (st == 0xC0u)
+        lo_want[LO_PROG] = (uint16_t)d1;
+    else if (st == 0xE0u)
+        lo_want[LO_BEND] = (uint16_t)(d1 | d2 << 7);
+    else if (st == 0xB0u && (d1 == 7u || d1 == 1u))
+        lo_want[d1 == 7u ? LO_VOL : LO_MOD] = (uint16_t)d2;
+    else if (!st) {                                /* the end */
+        for (uint32_t n = 0; n < 128u; n++)
+            lo_off(n);
+        lo_want[LO_PROG] = lo_want[LO_VOL] = lo_sent[LO_PROG] = lo_sent[LO_VOL] = LO_NONE;
+        lo_want[LO_BEND] = 0x2000u;
+        lo_want[LO_MOD] = 0;
+        out_pend = mout;
+        ld_out_pend = 1;
+    }
 }
 
 /* ---------------------------------------------------------------- notes --- */
@@ -2287,6 +2366,11 @@ static void drain(void)
             rec_on = (uint8_t)(b != 0);
             break;
         case C_NOTE: key_event((int)(a & 0x7Fu), (int)(a >> 8 & 0x7Fu)); break;
+        case C_LIVEOUT:
+            live_event(a);
+            if (!(a & 0xF0u))
+                live_trk = 0xFF;                   /* (the keys' own sounds again, at their next note) */
+            break;
         case C_QUANT: quant = (uint8_t)a; break;
         case C_CLICK:
             ck_mode = (uint8_t)a;
@@ -2333,11 +2417,13 @@ static void block(uint32_t frames)
     rec_flush(0);
     sync();
     ctl_out_flush();                               /* controller resets MIDI out still owes (playing or not) */
+    lo_flush();
     if (arr_midi_out_link() != out_link) {        /* a new connection: its sounds unknown */
         out_link = arr_midi_out_link();
         memset(out_sent, 0xFF, sizeof out_sent);
         out_pend = mout && arr_playing;
         ld_out_pend = 1;
+        lo_sent[LO_PROG] = lo_sent[LO_VOL] = LO_NONE;
     }
     if (arr_ext) {
         if (ext_clocks) {                          /* clocks came: their rate, from the frames since the last */
@@ -2480,6 +2566,7 @@ void arr_init(void)                                /* at boot, before the render
     out_owed = 0;
     memset(out_sent, 0xFF, sizeof out_sent);
     out_pend = 0;
+    lo_reset();
     out_link = arr_midi_out_link();
     ftt = 0;
     at = 0;

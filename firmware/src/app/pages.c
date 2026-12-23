@@ -4519,8 +4519,9 @@ static void page_tag(char *t)
     char *e;
     *t = 0;
 #if BOARD_SMK37
-    if (IS_FREE) {                                   /* "Free play>Piano" (the sound's family) */
-        cat_s(cat_s(t, "Free play>"), GM_FAMILY[(proj.free_prog & 127u) / 8u]);
+    if (IS_FREE) {                                   /* "MIDI out ch 1>Piano" (sent too, unless Setup's MIDI out is off:
+                                                      * "Free play>Piano"; the sound's family) */
+        cat_s(cat_s(t, proj.mout ? "MIDI out ch 1>" : "Free play>"), GM_FAMILY[(proj.free_prog & 127u) / 8u]);
         return;
     }
 #endif

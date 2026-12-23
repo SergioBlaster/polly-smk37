@@ -1489,6 +1489,11 @@ static void free_list(int on)                    /* fp.note: the notes held, low
         fp.nlast = (uint8_t)n;
     }
 }
+static void free_midi(uint32_t st, uint32_t d1, uint32_t d2)   /* to the synth, and to MIDI out on channel 1 */
+{
+    gm_midi(st | FREE_CH, d1, d2);
+    arr_live_out(st, d1, d2);                    /* (nothing goes with Setup's MIDI out off) */
+}
 static void free_sound(void)                     /* the sound and its level, before a first note (the click, a MIDI
                                                   * message or the band's last beat may have changed the channel) */
 {
@@ -1508,12 +1513,12 @@ static void free_key(int k, int on)
         ui.kmode[k] = KM_FREE;
         if (fp.held[n] < 255u)
             fp.held[n]++;
-        gm_midi(0x90u | FREE_CH, (uint32_t)n, (uint32_t)clampi(KEY_VEL(k), 1, 127));
+        free_midi(0x90u, (uint32_t)n, (uint32_t)clampi(KEY_VEL(k), 1, 127));
     } else {
         int n = ui.knote[k];
         ui.kmode[k] = KM_NONE;
         if (fp.held[n] && !--fp.held[n])
-            gm_midi(0x80u | FREE_CH, (uint32_t)n, 0);
+            free_midi(0x80u, (uint32_t)n, 0);
     }
     free_list(on);
 }
@@ -1545,6 +1550,8 @@ static void free_enter(void)
     fp.nlast = 0;
     free_quiet();
     free_sound();
+    arr_live_out(0xC0u, proj.free_prog & 127u, 0);
+    arr_live_out(0xB0u, 7, fp.vol);
     ui.page = P_FREE;
     ui.touched = -1;
     say("FREE PLAY", GM_PROGRAM[proj.free_prog & 127u]);
@@ -1553,6 +1560,7 @@ static void free_exit(int back)                  /* back: to the page it came fr
                                                   * P_FREE, HOME's page_button opens Home) */
 {
     free_quiet();
+    arr_live_end();                              /* (and MIDI out's: notes off, the wheels at rest) */
     if (back)
         ui.page = fp.from;
     ui.touched = -1;
@@ -1565,7 +1573,7 @@ static int free_knob(int k, int32_t e)
         if (v == (int)(proj.free_prog & 127u))
             return 0;
         proj.free_prog = (uint8_t)v;
-        gm_midi(0xC0u | FREE_CH, (uint32_t)v, 0);
+        free_midi(0xC0u, (uint32_t)v, 0);
         mark_dirty();
         return 1;
     }
@@ -1574,7 +1582,7 @@ static int free_knob(int k, int32_t e)
         if (v == fp.vol)
             return 0;
         fp.vol = (uint8_t)v;
-        gm_midi(0xB0u | FREE_CH, 7, (uint32_t)v);
+        free_midi(0xB0u, 7, (uint32_t)v);
         return 1;
     }
     if (k == 2) {                                /* KNOB 3: the staff, or the names alone */
@@ -1599,7 +1607,7 @@ static void free_family(int d)                   /* PRESETS: the next family's f
     if (v == (int)(proj.free_prog & 127u))
         return;
     proj.free_prog = (uint8_t)v;
-    gm_midi(0xC0u | FREE_CH, (uint32_t)v, 0);
+    free_midi(0xC0u, (uint32_t)v, 0);
     mark_dirty();
     say(GM_FAMILY[v / 8], GM_PROGRAM[v]);
 }
@@ -4469,6 +4477,10 @@ static void smk_wheels_send(void)
             gm_midi(0xE0u | ch, bend & 127u, bend >> 7);
             gm_midi(0xB0u | ch, 1, (uint32_t)smk.modw);
         }
+    if (IS_FREE) {                               /* Free play: to MIDI out too (what changed) */
+        arr_live_out(0xE0u, bend & 127u, bend >> 7);
+        arr_live_out(0xB0u, 1, (uint32_t)smk.modw);
+    }
     smk.wheel_t = plat_ms();
     smk.wheel_due = 0;
 }

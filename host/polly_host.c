@@ -182,9 +182,28 @@ int plat_midi_in(uint32_t *pkt)
     *pkt = min_q[mi_r++ % MQ];
     return 1;
 }
+/* what MIDI out's channel 1 has now (Free play's): expect out1_* */
+static int out1_ons, out1_held, out1_last = -1, out1_vel, out1_prog = -1, out1_vol = -1, out1_bend = 8192, out1_mod;
+static void out1_event(uint32_t st, int d1, int d2)
+{
+    if (st == 0x90u && d2)
+        out1_ons++, out1_held++, out1_last = d1, out1_vel = d2;
+    else if (st == 0x80u || st == 0x90u)
+        out1_held--;
+    else if (st == 0xC0u)
+        out1_prog = d1;
+    else if (st == 0xE0u)
+        out1_bend = d1 | d2 << 7;
+    else if (st == 0xB0u && d1 == 7)
+        out1_vol = d2;
+    else if (st == 0xB0u && d1 == 1)
+        out1_mod = d2;
+}
 void plat_midi_out(uint32_t pkt)
 {
     midi_out_count++;
+    if ((pkt >> 8 & 0x0Fu) == 0u && (pkt >> 8 & 0xF0u) < 0xF0u)
+        out1_event(pkt >> 8 & 0xF0u, (int)(pkt >> 16 & 0xFFu), (int)(pkt >> 24 & 0xFFu));
     if (((pkt >> 8) & 0xF0) == 0x90 && (pkt >> 24))
         note_on_count++;
     if (((pkt >> 8) & 0xFF) == 0x9F && (pkt >> 24))
@@ -662,6 +681,22 @@ static int expect(const char *what, const char *val)
         got = free_chord(&c) ? c.root * 100 + c.type : -1;
     } else if (!strcmp(what, "free_vol"))
         got = fp.vol;
+    else if (!strcmp(what, "out1_ons"))           /* MIDI out, channel 1: note-ons so far, held now, the last note */
+        got = out1_ons;
+    else if (!strcmp(what, "out1_held"))
+        got = out1_held;
+    else if (!strcmp(what, "out1_last"))
+        got = out1_last;
+    else if (!strcmp(what, "out1_vel"))
+        got = out1_vel;
+    else if (!strcmp(what, "out1_prog"))
+        got = out1_prog;
+    else if (!strcmp(what, "out1_vol"))
+        got = out1_vol;
+    else if (!strcmp(what, "out1_bend"))          /* 8192 at rest */
+        got = out1_bend;
+    else if (!strcmp(what, "out1_mod"))
+        got = out1_mod;
     else if (!strcmp(what, "free_flats"))         /* Free play: the black keys as 1 flats, 0 sharps, -1 KEY_NAME's */
         got = free_flats();
     else if (!strcmp(what, "free_staff"))

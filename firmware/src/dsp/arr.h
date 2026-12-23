@@ -424,6 +424,13 @@ void arr_record(int trk, int on);
 extern volatile uint8_t arr_rec_wait;
 extern volatile uint16_t arr_rec_bars;
 void arr_key(int note, int on, int vel);
+/* a player's own part to MIDI out alone (Free play: the app sounds it itself, the band stopped), on channel 1
+ * (ARR_LIVE_CHAN): st's high nibble 0x90 / 0x80 a note, 0xC0 the program, 0xB0 CC 7 or CC 1, 0xE0 the bend. Every
+ * note-off is sent; the program, the volume and the wheels are the latest asked for, when there is room.
+ * arr_live_end: its notes off, the wheels at rest, the channel the band's again */
+#define ARR_LIVE_CHAN 0
+void arr_live_out(uint32_t st, uint32_t d1, uint32_t d2);
+void arr_live_end(void);
 void arr_set_quant(int q);                       /* ARR_Q_*, ARR_Q_16 at init */
 /* the playing pattern's track: its notes removed (while that slot is being stored: right after) */
 void arr_erase_track(int trk);

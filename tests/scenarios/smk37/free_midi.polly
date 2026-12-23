@@ -1,0 +1,74 @@
+# Free play over USB MIDI: the keys, the sound, the volume and the wheels go out on channel 1 (out1_*: what the far
+# side has), every note ends, leaving puts the wheels at rest; with Setup's MIDI out off nothing goes.
+wait 300
+pad 6
+expect page 18
+wait 50
+expect out1_prog 0
+expect out1_vol 100
+shot tag.png
+# ---- a chord, with velocity
+kbkey 12 down 100
+wait 20
+expect out1_last 60
+expect out1_vel >0
+expect out1_held 1
+kbkey 16 down 100
+kbkey 19 down 100
+wait 20
+expect out1_ons 3
+expect out1_held 3
+kbkey 12 up
+kbkey 16 up
+kbkey 19 up
+wait 20
+expect out1_held 0
+# ---- the sound and the volume
+spin K1 5
+spin K2 -20
+wait 20
+expect out1_prog 5
+expect out1_vol 80
+# ---- the wheels
+wheel pitch 127
+wheel mod 90
+wait 50
+expect out1_bend >16000
+expect out1_mod 90
+wheel pitch 0
+wait 50
+expect out1_bend 8192
+wheel pitch -127
+wait 50
+expect out1_bend <300
+# ---- left with a key held and the wheels turned: the note ends, the wheels rest
+kbkey 12 down 100
+wait 20
+expect out1_held 1
+pad 6
+wait 50
+expect page 0
+expect out1_held 0
+expect out1_bend 8192
+expect out1_mod 0
+kbkey 12 up
+wheel pitch 0
+wheel mod 0
+# ---- outside Free play Home's keys send no notes of their own
+kbkey 12
+wait 50
+expect out1_ons 4
+# ---- Setup's MIDI out off: nothing goes
+tap GLO
+expect page 15
+spin K2 -1
+pad 6
+wait 100
+shot tag_off.png
+kbkey 12 down 100
+wait 20
+expect free_n 1
+expect out1_ons 4
+expect out1_held 0
+kbkey 12 up
+pad 6
