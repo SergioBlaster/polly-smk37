@@ -63,6 +63,11 @@ octave, neither kept. Pads, faders, PLAY, REC, SEL, SAVE, SELECT, ALGORITHM and 
 there (each has its help card); pad 7 again goes back to the page it came from, a page button to its page. Nothing
 but the sound changes (`tests/scenarios/smk37/free.polly` checks the songs, progressions and project byte for byte).
 
+Free play also goes out over USB MIDI, on channel 1 (`ARR_LIVE_CHAN`), with Setup's MIDI out on: the notes with their
+velocity, the pitch bend and CC 1, the program (KNOB 1) and CC 7 (KNOB 2). The engine sends it (`arr_live_out`), as it
+alone writes the USB ring; every note ends and the wheels go back to rest on leaving. The tag line says "MIDI out ch 1"
+(`tests/scenarios/smk37/free_midi.polly`).
+
 Only one bank mode is up at a time: FADER BANK puts the map away. The wheels never change what is saved: the
 bend is gone when the pitch wheel is back at rest, the vibrato with the mod wheel at zero. The SMK-37 has no key
 lights and no dim button glow, so Setup's Lights makes no difference there; the pads are always lit.
